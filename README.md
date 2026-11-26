@@ -1,3 +1,20 @@
+## Preparação dos grafos do benchmark
+
+O [guia em tools/README.md](tools/README.md) explica como converter os grafos
+para CSR binário ponderado, reproduzir os pesos e usar os arquivos na GPU.
+
+O código em `common/` pode ser reutilizado por diferentes implementações
+de algoritmos sobre grafos para centralizar a leitura e a escrita dos
+arquivos `.wcsr` de `benchmark/`. O módulo em C++ também define a
+representação CSR compartilhada.
+
+## Delta-Stepping em CUDA
+
+`make -C GPU` gera `GPU/bin/delta-stepping-baseline-implicit` (V0) e
+`GPU/bin/delta-stepping-baseline-explicit` (V1). Os alvos `implicit` e
+`explicit` compilam cada versão separadamente.
+[Guia de compilação e execução](GPU/README.md)
+
 # 1. CPU
 ## 1.1 SEQUENCIAL DIJKSTRA
 

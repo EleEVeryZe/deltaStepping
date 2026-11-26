@@ -1,19 +1,19 @@
 
  // Delta-stepping single-source shortest paths (SSSP) using CUDA and CSR.
  //
- // Input format (zero-based vertex identifiers):
+ // Input: prepared weighted CSR or the following zero-based text format:
  //   N_NODES N_EDGES
  //   SOURCE DESTINATION WEIGHT
  //   ...
  //
- // By default, the graph is undirected: each input edge (u, v, w) is
+ // Text input is undirected by default: each input edge (u, v, w) is
  // inserted as both u -> v and v -> u (only once for self-loops).
  // Pass --directed to use each input edge only as u -> v.
  //
  // Weights are non-negative finite doubles; delta must be a positive finite double.
  //
  // Usage:
- //   ./delta-stepping graph.txt source delta numBlocks numThreads [--directed|--undirected] [output.txt]
+ //   ./delta-stepping graph source delta numBlocks numThreads [--directed|--undirected] [output.txt]
  //   (the optional output filename and graph flag may appear in either order)
  //
  // This is a baseline implementation: CSR is the only graph representation
@@ -22,6 +22,8 @@
  // optimizations. The CPU controls bucket progression; the GPU relaxes edges.
 
 #include <cuda_runtime.h>
+
+#include "../common/weighted_csr.h"
 
 #include <chrono>
 #include <cmath>
@@ -38,6 +40,7 @@
 
 using Distance = double;
 using Bucket = unsigned long long;
+using graph_io::CSRGraph;
 constexpr Distance INF = std::numeric_limits<Distance>::infinity();
 constexpr Bucket NO_BUCKET = ULLONG_MAX;
 // double cannot represent 2^64 - 1 exactly; test against 2^64 instead.
@@ -59,22 +62,9 @@ struct Edge {
     Distance weight;
 };
 
-struct CSRGraph {
-    int numNodes;
-    int numEdges;
-    std::vector<int> rowOffsets;
-    std::vector<int> columnIndices;
-    std::vector<Distance> weights;
-};
-
 // Read an edge list and construct the CSR arrays without sorting the edges.
 // The header's edge count describes input lines, not the number of CSR arcs.
-CSRGraph readGraph(const std::string& filename, bool directed) {
-    std::ifstream input(filename);
-    if (!input) {
-        throw std::runtime_error("Cannot open graph file: " + filename);
-    }
-
+CSRGraph readTextGraph(std::istream& input, bool directed) {
     long long nodeCount = 0;
     long long edgeCount = 0;
     if (!(input >> nodeCount >> edgeCount) || nodeCount <= 0 || edgeCount < 0 ||
@@ -84,6 +74,7 @@ CSRGraph readGraph(const std::string& filename, bool directed) {
 
     CSRGraph graph;
     graph.numNodes = static_cast<int>(nodeCount);
+    graph.directed = directed;
     graph.rowOffsets.assign(static_cast<size_t>(graph.numNodes) + 1, 0);
 
     std::vector<Edge> edges;
@@ -332,7 +323,7 @@ Distance parsePositiveDouble(const char* value, const char* argumentName) {
 int main(int argc, char** argv) {
     if (argc < 6 || argc > 8) {
         std::cerr << "Usage: " << argv[0]
-                  << " graph.txt source delta numBlocks numThreads"
+                  << " graph source delta numBlocks numThreads"
                   << " [--directed|--undirected] [output.txt]\n";
         return EXIT_FAILURE;
     }
@@ -371,7 +362,16 @@ int main(int argc, char** argv) {
 
         const int numBlocks = static_cast<int>(blocksArgument);
         const int numThreads = static_cast<int>(threadsArgument);
-        const CSRGraph graph = readGraph(filename, directed);
+        std::ifstream graphInput(filename, std::ios::binary);
+        if (!graphInput) {
+            throw std::runtime_error("Cannot open graph file: " + filename);
+        }
+        const bool prepared = graph_io::isWeightedCsr(graphInput);
+        const CSRGraph graph = prepared ? graph_io::readWeightedCsr(graphInput)
+                                        : readTextGraph(graphInput, directed);
+        if (prepared && hasGraphFlag && directed != graph.directed) {
+            throw std::runtime_error("Direction flag conflicts with the prepared CSR");
+        }
 
         if (sourceArgument >= static_cast<unsigned long long>(graph.numNodes)) {
             throw std::runtime_error("Source vertex is outside the graph");
@@ -512,7 +512,7 @@ int main(int argc, char** argv) {
         const double elapsedMs =
             std::chrono::duration<double, std::milli>(endTime - startTime).count();
         std::cerr << "Nodes: " << graph.numNodes << ", CSR arcs: " << graph.numEdges << '\n'
-                  << "Graph: " << (directed ? "directed" : "undirected") << '\n'
+                  << "Graph: " << (graph.directed ? "directed" : "undirected") << '\n'
                   << "Source: " << source << ", delta: " << delta << '\n'
                   << "Blocks: " << numBlocks << ", threads per block: " << numThreads << '\n'
                   << "Completed buckets: " << completedBuckets << '\n'

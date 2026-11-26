@@ -1,15 +1,33 @@
-## architecture: 
-RTX 5070 (sm_120)
+# Delta-Stepping em CUDA
 
-## Usage
+## Compilar
+
+Na pasta `GPU/`, compile com `make` e `nvcc`. O Makefile usa
+`sm_120` (RTX 5070) por padrão.
 
 ```bash
-Make
-./delta-stepping graph.txt source-node delta numBlocks numThreads [--directed|--undirected] [output.txt]
+make                 # Compila as duas versões
+make implicit        # V0, ./bin/delta-stepping-baseline-implicit
+make explicit        # V1, ./bin/delta-stepping-baseline-explicit
 ```
 
-### Example
+Os executáveis em `GPU/bin/` usam o mesmo nome dos fontes
+`delta-stepping-baseline-implicit.cu` e `delta-stepping-baseline-explicit.cu`.
+
+## Executar
+
+As duas versões usam os mesmos argumentos e o mesmo formato de saída.
 
 ```bash
-./delta-stepping ../dados/RoadNetworks/california.txt 0 3 128 256 --undirected output-distances.txt
+./bin/delta-stepping-baseline-implicit graph source-node delta numBlocks numThreads [--directed|--undirected] [output.txt]
+./bin/delta-stepping-baseline-explicit graph source-node delta numBlocks numThreads [--directed|--undirected] [output.txt]
+```
+
+O argumento `graph` aceita texto ou um arquivo `.wcsr` preparado conforme
+o [guia de preparação do benchmark](../tools/README.md).
+Para o CSR preparado, a direção é lida do cabeçalho e as flags de direção
+são opcionais. Se usada, a flag precisa corresponder à direção do arquivo.
+
+```bash
+./bin/delta-stepping-baseline-explicit ../benchmark/random_10m.wcsr 0 32 128 256 output-distances.txt
 ```
