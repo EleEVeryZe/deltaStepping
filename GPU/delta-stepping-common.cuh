@@ -16,6 +16,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace delta_stepping {
@@ -268,6 +269,8 @@ struct Metrics {
     unsigned long long expansionRounds = 0;
 };
 
+inline void writeAdditionalMetrics(const Metrics&) {}
+
 inline void checkBucketRange(unsigned int outOfRange) {
     if (outOfRange != 0) {
         throw std::runtime_error("Distance/delta exceeds the 64-bit bucket index range");
@@ -395,8 +398,8 @@ private:
     Buckets buckets_;
 };
 
-template <typename Solver>
-int ssspMain(int argc, char** argv) {
+template <typename Solver, typename... SolverArgs>
+int ssspMain(int argc, char** argv, SolverArgs&&... solverArgs) {
     if (argc < 6 || argc > 8) {
         std::cerr << "Usage: " << argv[0]
                   << " graph source delta numBlocks numThreads"
@@ -485,14 +488,14 @@ int ssspMain(int argc, char** argv) {
         distances[source] = 0.0;
         CUDA_CHECK(cudaMemcpy(dDistances.get(), distances.data(), vertexBytes,
                               cudaMemcpyHostToDevice));
-        Solver solver(graph, source);
+        Solver solver(graph, source, std::forward<SolverArgs>(solverArgs)...);
         const DeviceGraph deviceGraph{graph.numNodes, dRowOffsets.get(), dColumnIndices.get(),
                                       dWeights.get()};
 
         CUDA_CHECK(cudaDeviceSynchronize());
         const auto startTime = std::chrono::steady_clock::now();
-        const Metrics metrics = solver.run(deviceGraph, dDistances.get(), dProcessedDistance.get(),
-                                           delta, numBlocks, numThreads);
+        const auto metrics = solver.run(deviceGraph, dDistances.get(), dProcessedDistance.get(),
+                                        delta, numBlocks, numThreads);
         CUDA_CHECK(cudaDeviceSynchronize());
         const auto endTime = std::chrono::steady_clock::now();
 
@@ -530,6 +533,7 @@ int ssspMain(int argc, char** argv) {
                   << Solver::intervalMetric << ": " << metrics.completedIntervals << '\n'
                   << Solver::roundMetric << ": " << metrics.expansionRounds << '\n'
                   << "Processing time (ms): " << elapsedMs << '\n';
+        writeAdditionalMetrics(metrics);
 
     } catch (const std::exception& error) {
         std::cerr << "Error: " << error.what() << '\n';
